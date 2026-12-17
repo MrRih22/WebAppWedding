@@ -1,92 +1,69 @@
-import React, { useContext, useState, useEffect } from 'react';
-import { WeddingContext } from '../context/WeddingContext';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
-import { Check } from 'lucide-react';
+import { useState } from 'react';
+import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { useData } from '../context/data';
+import { useAction } from '../hooks/useAction';
+import { financeSummary } from '../lib/finance';
+import { formatIDR, toNumber } from '../lib/format';
+import { Button, Card, ErrorText, MoneyField } from '../components/ui';
 
-export default function Dashboard() {
-  const { budgets = [], rencanaDana = 0, setRencanaDana, danaTerkumpul = 0 } = useContext(WeddingContext) || {};
-  
-  // State lokal agar input bisa diketik dengan lancar sebelum disimpan
-  const [inputValue, setInputValue] = useState(rencanaDana);
+// Dipasang dengan key={target}: isian ikut berubah kalau target diubah dari perangkat lain.
+function TargetForm({ target, onSave, error }) {
+  const [value, setValue] = useState(target || '');
+  return (
+    <Card>
+      <form onSubmit={(e) => { e.preventDefault(); onSave(toNumber(value)); }} className="flex flex-col md:flex-row md:items-start gap-3">
+        <MoneyField label="Target Rencana Dana" className="flex-1" value={value} onChange={(e) => setValue(e.target.value)} />
+        <Button type="submit" className="md:mt-5">Simpan Target</Button>
+      </form>
+      <ErrorText>{error}</ErrorText>
+    </Card>
+  );
+}
 
-  useEffect(() => {
-    setInputValue(rencanaDana);
-  }, [rencanaDana]);
-
-  const handleSaveTarget = (e) => {
-    e.preventDefault();
-    if (setRencanaDana) {
-      setRencanaDana(inputValue);
-    }
-  };
-
-  const totalActual = budgets.reduce((acc, curr) => acc + Number(curr.aktual || 0), 0);
-  const totalDibayar = budgets.reduce((acc, curr) => acc + Number(curr.dibayar || 0), 0);
-  
-  const sisaUangTerkumpul = Number(danaTerkumpul) - totalDibayar;
-  const kurangDana = Number(rencanaDana) > Number(danaTerkumpul) ? Number(rencanaDana) - Number(danaTerkumpul) : 0;
-
-  const chartData = [
-    { name: 'Status Finansial', 'Target Dana': Number(rencanaDana), 'Terkumpul': Number(danaTerkumpul), 'Kebutuhan': totalActual, 'Dibayar': totalDibayar }
-  ];
-
-  const formatIDR = (num) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(num || 0);
-
-  const MetricCard = ({ title, value, color, subtitle, isWarning }) => (
-    <div className={`bg-white p-5 rounded-2xl shadow-sm border ${isWarning ? 'border-red-100 bg-red-50' : 'border-sage-50'} flex flex-col justify-between`}>
-      <div><p className="text-sm text-gray-500 mb-1">{title}</p><h4 className={`text-xl font-bold ${color}`}>{formatIDR(value)}</h4></div>
-      {subtitle && <p className="text-xs text-gray-400 mt-2 font-medium">{subtitle}</p>}
+function Metric({ title, value, note, warn }) {
+  return (
+    <div className={`p-5 rounded-2xl border ${warn ? 'border-red-200 bg-red-50' : 'border-sage-100 bg-white'}`}>
+      <p className="text-sm text-gray-600">{title}</p>
+      <p className={`text-xl font-bold break-words ${warn ? 'text-red-700' : 'text-sage-900'}`}>{formatIDR(value)}</p>
+      {note && <p className="text-xs text-gray-500 mt-2">{note}</p>}
     </div>
   );
+}
+
+export default function Dashboard() {
+  const { budgets, savings, target, setTarget } = useData();
+  const { error, run } = useAction();
+  const s = financeSummary({ budgets, savings, target });
+  const chart = [{ name: 'Finansial', 'Target Dana': target, Terkumpul: s.terkumpul, Kebutuhan: s.aktual, Dibayar: s.dibayar }];
 
   return (
-    <div>
-      <h2 className="text-2xl font-serif text-sage-900 mb-6">Ringkasan Eksekutif</h2>
-      
-      {/* Bungkus dengan form agar tombol Enter bisa berfungsi untuk menyimpan */}
-      <form onSubmit={handleSaveTarget} className="bg-white p-6 rounded-2xl shadow-sm border border-sage-50 mb-8 bg-gradient-to-r from-sage-50 to-white">
-        <label className="block text-sm font-bold text-sage-900 mb-2">Target Rencana Dana (Tekan Enter atau Simpan)</label>
-        <div className="flex gap-3 md:w-2/3">
-          <div className="relative flex-1">
-            <span className="absolute left-4 top-3 text-gray-500 font-medium">Rp</span>
-            <input 
-              type="number" 
-              value={inputValue} 
-              onChange={(e) => setInputValue(e.target.value)} 
-              className="w-full pl-12 p-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-sage-500 outline-none font-medium" 
-              placeholder="0" 
-            />
-          </div>
-          <button type="submit" className="bg-sage-500 text-white px-5 py-3 rounded-xl hover:bg-sage-900 transition-colors flex items-center gap-2 font-medium text-sm">
-            <Check size={18} /> Simpan Target
-          </button>
+    <div className="space-y-6">
+      <h1 className="text-2xl font-serif text-sage-900">Ringkasan Eksekutif</h1>
+      <TargetForm key={target} target={target} error={error} onSave={(v) => run(() => setTarget(v))} />
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-4">
+        <Metric title="Target Rencana" value={target} />
+        <Metric title="Dana Terkumpul" value={s.terkumpul} note="Tabungan + telah dibayar" />
+        <Metric title="Kurang Dana" value={s.kurang} note="Target dikurangi terkumpul" warn={s.kurang > 0} />
+        <Metric title="Kebutuhan Aktual" value={s.aktual} note="Total budget aktual" />
+        <Metric title="Sisa Dana Tersedia" value={s.sisa} note="Terkumpul - telah dibayar" warn={s.sisa < 0} />
+      </div>
+      <Card title="Grafik Finansial">
+        <div className="h-80">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={chart}>
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E9ECE8" />
+              <XAxis dataKey="name" stroke="#57664F" />
+              <YAxis stroke="#57664F" tickFormatter={(v) => `${v / 1000000}Jt`} />
+              <Tooltip formatter={formatIDR} />
+              <Legend />
+              <Bar dataKey="Target Dana" fill="#2C362A" />
+              <Bar dataKey="Terkumpul" fill="#879A83" />
+              <Bar dataKey="Kebutuhan" fill="#B5542F" />
+              <Bar dataKey="Dibayar" fill="#D4AF37" />
+            </BarChart>
+          </ResponsiveContainer>
         </div>
-      </form>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
-        <MetricCard title="Target Rencana" value={rencanaDana} color="text-sage-900" />
-        <MetricCard title="Dana Terkumpul" value={danaTerkumpul} color="text-gold-500" subtitle="Tabungan + Telah Dibayar" />
-        <MetricCard title="Kurang Dana" value={kurangDana} color="text-red-500" subtitle="Target dikurangi Terkumpul" isWarning={kurangDana > 0} />
-        <MetricCard title="Kebutuhan Aktual" value={totalActual} color="text-gray-700" subtitle="Total budget aktual" />
-        <MetricCard title="Sisa Dana Tersedia" value={sisaUangTerkumpul} color={sisaUangTerkumpul < 0 ? "text-red-500" : "text-sage-500"} subtitle="Terkumpul - Telah Dibayar" />
-      </div>
-
-      <div className="bg-white p-6 rounded-2xl shadow-sm border border-sage-50 h-[400px]">
-        <h3 className="text-lg font-bold text-sage-900 mb-6">Grafik Finansial</h3>
-        <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={chartData} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E9ECE8" />
-            <XAxis dataKey="name" stroke="#879A83" />
-            <YAxis stroke="#879A83" tickFormatter={(value) => `Rp${value/1000000}Jt`} />
-            <Tooltip formatter={(value) => formatIDR(value)} />
-            <Legend />
-            <Bar dataKey="Target Dana" fill="#2C2A36" />
-            <Bar dataKey="Terkumpul" fill="#0045C5" />
-            <Bar dataKey="Kebutuhan" fill="#FF0000" />
-            <Bar dataKey="Dibayar" fill="#2BFF00" />
-          </BarChart>
-        </ResponsiveContainer>
-      </div>
+      </Card>
     </div>
   );
 }
