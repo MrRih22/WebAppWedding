@@ -1,136 +1,78 @@
-import React, { useContext, useState } from 'react';
-import { WeddingContext } from '../context/WeddingContext';
-import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, Legend } from 'recharts';
-import { Plus, Trash2, Edit } from 'lucide-react';
-import { supabase } from '../supabaseClient';
+import { Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
+import { useData } from '../context/data';
+import { useAction } from '../hooks/useAction';
+import { useCrudForm } from '../hooks/useCrudForm';
+import { formatIDR, sum, toNumber } from '../lib/format';
+import { Card, DataList, ErrorText, FormCard, MoneyField, RowActions, SelectField, TextField } from '../components/ui';
 
-const CATEGORIES = ["Mahar ( Uang + Emas )", "Seserahan" ,"Biaya Gedung", "Undangan", "Souvenir", "Katering", "Penginapan", "Paket Wedding Lengkap", "Transportasi", "Mc + Entertaint", "Pengeluaran Lainnya"];
-const COLORS = ['#FF0000', '#FF9100', '#F7FC00', '#2BFF00', '#002FFF', '#FF00DD', '#8E079B', '#017FA5', '#03FFD5C2', '#030405'];
+const CATEGORIES = ['Mahar ( Uang + Emas )', 'Seserahan', 'Biaya Gedung', 'Undangan', 'Souvenir', 'Katering', 'Penginapan', 'Paket Wedding Lengkap', 'Transportasi', 'Mc + Entertaint', 'Pengeluaran Lainnya'];
+const COLORS = ['#2C362A', '#879A83', '#D4AF37', '#B5542F', '#3F6E8C', '#8C4F7A', '#57664F', '#E5C158', '#C98B6B', '#7FA7BD', '#6B6B6B'];
+const EMPTY = { kategori: CATEGORIES[0], deskripsi: '', rencana: '', aktual: '', dibayar: '', jatuhtempo: '' };
+
+const toPayload = (v) => ({
+  kategori: v.kategori,
+  deskripsi: v.deskripsi.trim(),
+  rencana: toNumber(v.rencana),
+  aktual: toNumber(v.aktual),
+  dibayar: toNumber(v.dibayar),
+  jatuhtempo: v.jatuhtempo,
+});
 
 export default function BudgetManager() {
-  const { budgets = [], setBudgets } = useContext(WeddingContext) || {};
-  const [newItem, setNewItem] = useState({ kategori: CATEGORIES[0], deskripsi: '', rencana: '', aktual: '', dibayar: '', jatuhtempo: '', islunas: false });
-  const [editId, setEditId] = useState(null); 
+  const { budgets, edit, remove } = useData();
+  const form = useCrudForm('budgets', EMPTY, toPayload, { islunas: false });
+  const { error, run } = useAction();
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    
-    // Kirim data menggunakan huruf kecil semua agar cocok dengan kolom Supabase berapapun namanya
-    const payload = {
-      kategori: newItem.kategori,
-      deskripsi: newItem.deskripsi,
-      rencana: Number(newItem.rencana) || 0,
-      aktual: Number(newItem.aktual) || 0,
-      dibayar: Number(newItem.dibayar) || 0,
-      jatuhtempo: newItem.jatuhtempo || newItem.jatuhTempo || '',
-      islunas: Boolean(newItem.islunas !== undefined ? newItem.islunas : newItem.isLunas)
-    };
+  const chart = CATEGORIES
+    .map((name, i) => ({ name, color: COLORS[i], value: sum(budgets.filter((b) => b.kategori === name), (b) => b.aktual) }))
+    .filter((d) => d.value > 0);
 
-    if (editId) {
-      const { error } = await supabase.from('budgets').update(payload).eq('id', editId);
-      if (!error) {
-        setBudgets(budgets.map(b => b.id === editId ? { ...payload, id: editId } : b));
-        setEditId(null);
-        setNewItem({ kategori: CATEGORIES[0], deskripsi: '', rencana: '', aktual: '', dibayar: '', jatuhtempo: '', islunas: false });
-      } else {
-        alert("Gagal update ke Supabase: " + error.message);
-      }
-    } else {
-      const newId = Date.now();
-      const dataToInsert = { ...payload, id: newId };
-      
-      const { error } = await supabase.from('budgets').insert([dataToInsert]);
-      if (!error) {
-        setBudgets([...budgets, dataToInsert]);
-        setNewItem({ kategori: CATEGORIES[0], deskripsi: '', rencana: '', aktual: '', dibayar: '', jatuhtempo: '', islunas: false });
-      } else {
-        alert("Gagal insert ke Supabase: " + error.message);
-      }
-    }
-  };
-
-  const handleEdit = (item) => { 
-    setEditId(item.id); 
-    setNewItem({
-      ...item,
-      jatuhtempo: item.jatuhtempo || item.jatuhTempo || '',
-      islunas: item.islunas !== undefined ? item.islunas : (item.isLunas || false)
-    }); 
-  };
-
-  const handleDelete = async (id) => {
-    const { error } = await supabase.from('budgets').delete().eq('id', id);
-    if (!error) {
-      setBudgets(budgets.filter(b => b.id !== id));
-    } else {
-      alert("Gagal menghapus: " + error.message);
-    }
-  };
-
-  const handleToggleLunas = async (item) => {
-    const currentStatus = item.islunas !== undefined ? item.islunas : item.isLunas;
-    const newStatus = !currentStatus;
-    
-    const { error } = await supabase.from('budgets').update({ islunas: newStatus }).eq('id', item.id);
-    if (!error) {
-      setBudgets(budgets.map(b => b.id === item.id ? { ...b, islunas: newStatus, isLunas: newStatus } : b));
-    } else {
-      alert("Gagal mengubah status lunas: " + error.message);
-    }
-  };
-
-  const formatIDR = (num) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR' }).format(num || 0);
-
-  const chartData = CATEGORIES.map(cat => ({ 
-    name: cat, 
-    value: budgets.filter(b => b.kategori === cat).reduce((acc, curr) => acc + Number(curr.aktual || 0), 0) 
-  })).filter(d => d.value > 0);
+  const columns = [
+    { label: 'Kategori & Deskripsi', render: (b) => (<><div className="font-medium">{b.deskripsi}</div><div className="text-xs text-gray-500">{b.kategori}</div></>) },
+    { label: 'Rencana', render: (b) => formatIDR(b.rencana) },
+    { label: 'Aktual', render: (b) => formatIDR(b.aktual) },
+    { label: 'Dibayar', render: (b) => formatIDR(b.dibayar) },
+    { label: 'Sisa', render: (b) => formatIDR(toNumber(b.aktual) - toNumber(b.dibayar)) },
+    { label: 'Jatuh tempo', render: (b) => b.jatuhtempo || '-' },
+    {
+      label: 'Lunas',
+      render: (b) => (
+        <input type="checkbox" className="w-6 h-6 accent-sage-700" aria-label={`Lunas: ${b.deskripsi}`} checked={Boolean(b.islunas)}
+          onChange={() => run(() => edit('budgets', b.id, { islunas: !b.islunas }))} />
+      ),
+    },
+  ];
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col lg:flex-row gap-6">
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-sage-50 lg:w-1/3">
-          <h3 className="text-lg font-bold text-sage-900 mb-4">{editId ? 'Edit Pengeluaran' : 'Tambah Pengeluaran'}</h3>
-          <form onSubmit={handleSubmit} className="space-y-3">
-            <select className="w-full p-2 border rounded-lg text-sm outline-none" value={newItem.kategori} onChange={e => setNewItem({...newItem, kategori: e.target.value})}>
-              {CATEGORIES.map(c => <option key={c}>{c}</option>)}
-            </select>
-            <input type="text" placeholder="Deskripsi" required className="w-full p-2 border rounded-lg text-sm outline-none" value={newItem.deskripsi} onChange={e => setNewItem({...newItem, deskripsi: e.target.value})} />
-            <input type="number" placeholder="Budget Rencana" required className="w-full p-2 border rounded-lg text-sm outline-none" value={newItem.rencana} onChange={e => setNewItem({...newItem, rencana: e.target.value})} />
-            <input type="number" placeholder="Budget Aktual" className="w-full p-2 border rounded-lg text-sm outline-none" value={newItem.aktual} onChange={e => setNewItem({...newItem, aktual: e.target.value})} />
-            <input type="number" placeholder="Telah Dibayar" className="w-full p-2 border rounded-lg text-sm outline-none" value={newItem.dibayar} onChange={e => setNewItem({...newItem, dibayar: e.target.value})} />
-            <input type="date" required className="w-full p-2 border rounded-lg text-sm outline-none" value={newItem.jatuhtempo || newItem.jatuhTempo || ''} onChange={e => setNewItem({...newItem, jatuhtempo: e.target.value})} />
-            
-            <div className="flex gap-2">
-              <button type="submit" className="flex-1 bg-sage-500 text-white p-2.5 rounded-lg font-medium hover:bg-sage-900 transition-colors">{editId ? 'Simpan' : '+ Tambah'}</button>
-              {editId && <button type="button" onClick={() => {setEditId(null); setNewItem({ kategori: CATEGORIES[0], deskripsi: '', rencana: '', aktual: '', dibayar: '', jatuhtempo: '', islunas: false })}} className="bg-gray-100 p-2.5 rounded-lg">Batal</button>}
+      <div className="flex flex-col xl:flex-row gap-6">
+        <FormCard title="Pengeluaran" form={form} className="xl:w-2/5">
+          <SelectField label="Kategori" options={CATEGORIES} {...form.bind('kategori')} />
+          <TextField label="Deskripsi" required {...form.bind('deskripsi')} />
+          <MoneyField label="Budget rencana" required {...form.bind('rencana')} />
+          <MoneyField label="Budget aktual" {...form.bind('aktual')} />
+          <MoneyField label="Telah dibayar" {...form.bind('dibayar')} />
+          <TextField label="Jatuh tempo" type="date" required {...form.bind('jatuhtempo')} />
+        </FormCard>
+        <Card title="Aktual per kategori" className="xl:w-3/5">
+          {chart.length === 0 ? <p className="text-sm text-gray-500">Belum ada data.</p> : (
+            <div className="h-96">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie data={chart} dataKey="value" innerRadius={55} outerRadius={90} paddingAngle={3}>
+                    {chart.map((d) => <Cell key={d.name} fill={d.color} />)}
+                  </Pie>
+                  <Tooltip formatter={formatIDR} />
+                  <Legend />
+                </PieChart>
+              </ResponsiveContainer>
             </div>
-          </form>
-        </div>
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-sage-50 lg:w-2/3 h-[400px]">
-           <ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={chartData} innerRadius={60} outerRadius={100} paddingAngle={5} dataKey="value">{chartData.map((e, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}</Pie><Tooltip formatter={formatIDR}/><Legend /></PieChart></ResponsiveContainer>
-        </div>
+          )}
+        </Card>
       </div>
-      <div className="bg-white rounded-2xl overflow-x-auto shadow-sm border border-sage-50">
-        <table className="w-full text-sm text-left whitespace-nowrap"><thead className="bg-sage-50 text-sage-900"><tr><th className="p-4">Kategori & Deskripsi</th><th className="p-4">Rencana</th><th className="p-4">Aktual</th><th className="p-4">Dibayar</th><th className="p-4">Sisa</th><th className="p-4 text-center">Lunas</th><th className="p-4 text-center">Aksi</th></tr></thead>
-          <tbody className="divide-y divide-gray-100">
-            {budgets?.map(item => {
-              const statusLunas = item.islunas !== undefined ? item.islunas : item.isLunas;
-              return (
-                <tr key={item.id} className="hover:bg-gray-50">
-                  <td className="p-4"><div className="font-medium text-sage-900">{item.deskripsi}</div><div className="text-xs text-gray-500">{item.kategori}</div></td>
-                  <td className="p-4">{formatIDR(item.rencana)}</td>
-                  <td className="p-4">{formatIDR(item.aktual)}</td>
-                  <td className="p-4 text-sage-500 font-medium">{formatIDR(item.dibayar)}</td>
-                  <td className="p-4 text-red-400 font-medium">{formatIDR(Number(item.aktual||0) - Number(item.dibayar||0))}</td>
-                  <td className="p-4 text-center"><input type="checkbox" checked={!!statusLunas} onChange={() => handleToggleLunas(item)} className="w-4 h-4 accent-gold-500 cursor-pointer" /></td>
-                  <td className="p-4"><div className="flex justify-center gap-3"><button onClick={() => handleEdit(item)} className="text-gray-400 hover:text-blue-500"><Edit size={18} /></button><button onClick={() => handleDelete(item.id)} className="text-gray-400 hover:text-red-500"><Trash2 size={18} /></button></div></td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <ErrorText>{error}</ErrorText>
+      <DataList columns={columns} rows={budgets} empty="Belum ada pengeluaran."
+        actions={(b) => <RowActions name={b.deskripsi} onEdit={() => form.startEdit(b)} onDelete={() => run(() => remove('budgets', b.id))} />} />
     </div>
   );
 }

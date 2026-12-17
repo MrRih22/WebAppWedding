@@ -1,77 +1,39 @@
-import React, { useContext, useState } from 'react';
-import { WeddingContext } from '../context/WeddingContext';
-import { Plus, Trash2, PiggyBank } from 'lucide-react';
-import { supabase } from '../supabaseClient';
+import { useData } from '../context/data';
+import { useAction } from '../hooks/useAction';
+import { useCrudForm } from '../hooks/useCrudForm';
+import { financeSummary } from '../lib/finance';
+import { formatIDR, toNumber } from '../lib/format';
+import { DataList, ErrorText, FormCard, Highlight, MoneyField, RowActions, SelectField, TextField } from '../components/ui';
+
+const EMPTY = { nama: 'Azzam', jumlah: '', tanggal: '' };
+const toPayload = (v) => ({ nama: v.nama, jumlah: toNumber(v.jumlah), tanggal: v.tanggal });
 
 export default function Nabung() {
-  const { savings = [], setSavings, danaTerkumpul = 0, rencanaDana = 0 } = useContext(WeddingContext) || {};
-  const [newSaving, setNewSaving] = useState({ nama: 'Azzam', jumlah: '', tanggal: '' });
+  const { savings, budgets, target, remove } = useData();
+  const form = useCrudForm('savings', EMPTY, toPayload);
+  const { error, run } = useAction();
+  const { terkumpul } = financeSummary({ budgets, savings, target });
 
-  const formatIDR = (num) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR' }).format(Number(num) || 0);
-
-  const handleAdd = async (e) => {
-    e.preventDefault();
-    const newId = Date.now();
-    const dataToInsert = { ...newSaving, id: newId, jumlah: Number(newSaving.jumlah) };
-
-    const { error } = await supabase.from('savings').insert([dataToInsert]);
-    if (!error) {
-      setSavings([...savings, dataToInsert]);
-      setNewSaving({ nama: 'Azzam', jumlah: '', tanggal: '' });
-    } else {
-      alert("Gagal menyimpan ke cloud: " + error.message);
-    }
-  };
-
-  const handleDelete = async (id) => {
-    const { error } = await supabase.from('savings').delete().eq('id', id);
-    if (!error) {
-      setSavings(savings.filter(item => item.id !== id));
-    } else {
-      alert("Gagal menghapus data.");
-    }
-  };
+  const columns = [
+    { label: 'Nama', render: (s) => s.nama },
+    { label: 'Tanggal', render: (s) => s.tanggal },
+    { label: 'Jumlah', render: (s) => formatIDR(s.jumlah) },
+  ];
 
   return (
     <div className="space-y-6">
-      <div className="bg-sage-900 p-6 rounded-2xl shadow-sm text-white flex justify-between items-center">
-        <div className="flex items-center gap-4">
-          <div className="bg-sage-500 p-3 rounded-full"><PiggyBank size={32} /></div>
-          <div><p className="text-sage-100 text-sm">Total Dana Terkumpul</p><h3 className="text-2xl font-bold text-gold-400">{formatIDR(danaTerkumpul)}</h3></div>
-        </div>
-        <div className="text-right border-l border-sage-500 pl-6 hidden md:block">
-          <p className="text-sage-100 text-sm">Target Rencana Dana</p><p className="font-medium text-lg">{formatIDR(rencanaDana)}</p>
-        </div>
+      <div className="grid md:grid-cols-2 gap-4">
+        <Highlight label="Total Dana Terkumpul" value={terkumpul} />
+        <Highlight label="Target Rencana Dana" value={target} />
       </div>
-
-      <div className="bg-white p-6 rounded-2xl shadow-sm border border-sage-50">
-        <h3 className="text-lg font-bold text-sage-900 mb-4">Catat Tabungan Baru (Cloud)</h3>
-        <form onSubmit={handleAdd} className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <select className="p-3 border rounded-lg" value={newSaving.nama} onChange={e => setNewSaving({...newSaving, nama: e.target.value})}>
-            <option value="Azzam">Azzam</option><option value="Irma">Irma</option>
-          </select>
-          <input type="number" placeholder="Jumlah Nabung (Rp)" required className="p-3 border rounded-lg" value={newSaving.jumlah} onChange={e => setNewSaving({...newSaving, jumlah: e.target.value})} />
-          <input type="date" required className="p-3 border rounded-lg" value={newSaving.tanggal} onChange={e => setNewSaving({...newSaving, tanggal: e.target.value})} />
-          <button type="submit" className="bg-sage-500 text-white p-3 rounded-lg hover:bg-sage-900 flex items-center justify-center gap-2 font-medium"><Plus size={18} /> Simpan</button>
-        </form>
-      </div>
-
-      <div className="bg-white rounded-2xl overflow-x-auto shadow-sm border border-sage-50">
-        <table className="w-full text-sm text-left">
-          <thead className="bg-sage-50 text-sage-900"><tr><th className="p-4">No</th><th className="p-4">Nama</th><th className="p-4">Tanggal</th><th className="p-4">Jumlah</th><th className="p-4 text-center">Aksi</th></tr></thead>
-          <tbody className="divide-y divide-gray-100">
-            {savings?.map((s, index) => (
-              <tr key={s.id}>
-                <td className="p-4">{index + 1}</td>
-                <td className="p-4 font-bold text-sage-900"><span className={`px-2 py-1 rounded-md text-xs ${s.nama === 'Azzam' ? 'bg-blue-50 text-blue-600' : 'bg-pink-50 text-pink-600'}`}>{s.nama}</span></td>
-                <td className="p-4 text-gray-600">{s.tanggal}</td>
-                <td className="p-4 font-bold text-sage-600">{formatIDR(s.jumlah)}</td>
-                <td className="p-4 text-center"><button onClick={() => handleDelete(s.id)} className="text-gray-400 hover:text-red-500"><Trash2 size={18} /></button></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <FormCard title="Tabungan" form={form} columns="md:grid-cols-3">
+        <SelectField label="Nama" options={['Azzam', 'Irma']} {...form.bind('nama')} />
+        <MoneyField label="Jumlah" required {...form.bind('jumlah')} />
+        <TextField label="Tanggal" type="date" required {...form.bind('tanggal')} />
+      </FormCard>
+      <ErrorText>{error}</ErrorText>
+      <DataList columns={columns} rows={savings} empty="Belum ada tabungan."
+        actions={(s) => <RowActions name={`${s.nama} ${formatIDR(s.jumlah)}`} onEdit={() => form.startEdit(s)} onDelete={() => run(() => remove('savings', s.id))} />} />
     </div>
   );
 }

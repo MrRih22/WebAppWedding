@@ -1,151 +1,57 @@
-import React, { useContext, useState } from 'react';
-import { WeddingContext } from '../context/WeddingContext';
-import { Plus, Trash2, Phone, Edit, Search, Filter } from 'lucide-react';
-import { supabase } from '../supabaseClient';
+import { useState } from 'react';
+import { Phone } from 'lucide-react';
+import { useData } from '../context/data';
+import { useAction } from '../hooks/useAction';
+import { useCrudForm } from '../hooks/useCrudForm';
+import { whatsappLink } from '../lib/links';
+import { matches } from '../lib/search';
+import { Card, ErrorText, FormCard, RowActions, SelectField, TextField, Toolbar } from '../components/ui';
+
+const EMPTY = { nama: '', role: '', nohp: '', notes: '' };
+const toPayload = (v) => ({ nama: v.nama.trim(), role: v.role.trim(), nohp: v.nohp.trim(), notes: v.notes.trim() });
 
 export default function ContactInfo() {
-  const { contacts = [], setContacts } = useContext(WeddingContext) || {};
-  const [newItem, setNewItem] = useState({ nama: '', role: '', nohp: '', notes: '' });
-  const [editId, setEditId] = useState(null);
+  const { contacts, remove } = useData();
+  const form = useCrudForm('contacts', EMPTY, toPayload);
+  const { error, run } = useAction();
+  const [search, setSearch] = useState('');
+  const [role, setRole] = useState('Semua');
 
-  // State untuk Search dan Filter Role
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedRole, setSelectedRole] = useState('Semua');
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    
-    // Menggunakan key 'nohp' (huruf kecil semua) agar klop dengan database Supabase
-    const payload = {
-      nama: newItem.nama,
-      role: newItem.role,
-      nohp: newItem.nohp || newItem.noHp || '',
-      notes: newItem.notes || ''
-    };
-
-    if (editId) {
-      const updated = { ...payload, id: editId };
-      const { error } = await supabase.from('contacts').update(updated).eq('id', editId);
-      if (!error) {
-        setContacts(contacts.map(c => c.id === editId ? updated : c));
-        setEditId(null);
-      } else {
-        alert("Gagal update kontak: " + error.message);
-      }
-    } else {
-      const dataToInsert = { ...payload, id: Date.now() };
-      const { error } = await supabase.from('contacts').insert([dataToInsert]);
-      if (!error) {
-        setContacts([...contacts, dataToInsert]);
-      } else {
-        alert("Gagal menambah kontak: " + error.message);
-      }
-    }
-    setNewItem({ nama: '', role: '', nohp: '', notes: '' });
-  };
-
-  const handleEdit = (item) => { 
-    setEditId(item.id); 
-    setNewItem({ 
-      ...item, 
-      nohp: item.nohp || item.noHp || '' 
-    }); 
-  };
-  
-  const handleDelete = async (id) => {
-    const { error } = await supabase.from('contacts').delete().eq('id', id);
-    if (!error) setContacts(contacts.filter(c => c.id !== id));
-  };
-
-  // Ambil daftar role unik secara otomatis untuk pilihan filter
-  const uniqueRoles = ['Semua', ...new Set(contacts.map(c => c.role).filter(Boolean))];
-
-  // Logika Pencarian & Filter Kontak
-  const filteredContacts = contacts.filter(c => {
-    const phoneNum = c.nohp || c.noHp || '';
-    const matchesSearch = 
-      c.nama.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      c.role.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      phoneNum.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (c.notes && c.notes.toLowerCase().includes(searchTerm.toLowerCase()));
-
-    const matchesRole = selectedRole === 'Semua' || c.role === selectedRole;
-
-    return matchesSearch && matchesRole;
-  });
+  const roles = ['Semua', ...new Set(contacts.map((c) => c.role).filter(Boolean))];
+  // Role yang dipilih bisa hilang setelah kontaknya dihapus.
+  const activeRole = roles.includes(role) ? role : 'Semua';
+  const rows = contacts.filter((c) => matches(search, c.nama, c.role, c.nohp, c.notes) && (activeRole === 'Semua' || c.role === activeRole));
 
   return (
     <div className="space-y-6">
-      <div className="bg-white p-6 rounded-2xl shadow-sm border border-sage-50">
-        <h3 className="text-lg font-bold text-sage-900 mb-4">{editId ? 'Edit Kontak Vendor/Keluarga' : 'Tambah Kontak Vendor/Keluarga'}</h3>
-        <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <input type="text" placeholder="Nama" required className="p-3 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-sage-500" value={newItem.nama} onChange={e => setNewItem({...newItem, nama: e.target.value})} />
-          <input type="text" placeholder="Role (Cth: WO / MUA / Keluarga)" required className="p-3 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-sage-500" value={newItem.role} onChange={e => setNewItem({...newItem, role: e.target.value})} />
-          <input type="text" placeholder="Nomor WhatsApp" required className="p-3 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-sage-500" value={newItem.nohp} onChange={e => setNewItem({...newItem, nohp: e.target.value})} />
-          <input type="text" placeholder="Catatan" className="p-3 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-sage-500" value={newItem.notes} onChange={e => setNewItem({...newItem, notes: e.target.value})} />
-          
-          <div className="flex gap-2 md:col-span-4">
-            <button type="submit" className="flex-1 bg-sage-500 text-white p-3 rounded-lg font-medium hover:bg-sage-900 transition-colors">{editId ? 'Simpan' : '+ Tambah Kontak'}</button>
-            {editId && <button type="button" onClick={() => {setEditId(null); setNewItem({ nama: '', role: '', nohp: '', notes: '' })}} className="bg-gray-100 px-6 rounded-lg font-medium">Batal</button>}
-          </div>
-        </form>
-      </div>
-
-      {/* Bagian Search & Filter Role Kontak */}
-      <div className="bg-white p-4 rounded-2xl shadow-sm border border-sage-50 flex flex-col md:flex-row justify-between items-center gap-4">
-        {/* Kolom Search Manual */}
-        <div className="relative w-full md:w-1/3">
-          <Search size={18} className="absolute left-3 top-3 text-gray-400" />
-          <input 
-            type="text" 
-            placeholder="Cari nama, role, nomor HP..." 
-            value={searchTerm} 
-            onChange={(e) => setSearchTerm(e.target.value)} 
-            className="w-full pl-10 pr-4 py-2 border rounded-xl text-sm outline-none focus:ring-2 focus:ring-sage-500 bg-gray-50 font-medium" 
-          />
-        </div>
-
-        {/* Filter Role */}
-        <div className="flex items-center gap-2 w-full md:w-auto">
-          <Filter size={18} className="text-sage-700" />
-          <span className="text-sm font-bold text-sage-900">Role:</span>
-          <select 
-            value={selectedRole} 
-            onChange={(e) => setSelectedRole(e.target.value)} 
-            className="p-2 border rounded-lg text-xs font-semibold outline-none bg-gray-50 cursor-pointer flex-1 md:flex-initial"
-          >
-            {uniqueRoles.map((role, index) => (
-              <option key={index} value={role}>{role}</option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {filteredContacts?.map(c => {
-          const phoneNumber = c.nohp || c.noHp || '';
-          return (
-            <div key={c.id} className="bg-white p-5 rounded-2xl shadow-sm border border-sage-50 flex flex-col justify-between hover:shadow-md transition-shadow">
-              <div>
-                <div className="flex justify-between items-start mb-2">
-                  <h4 className="font-bold text-sage-900 text-lg">{c.nama}</h4>
-                  <span className="bg-sage-50 text-sage-700 text-xs px-2.5 py-1 rounded-md font-semibold">{c.role}</span>
-                </div>
-                <p className="text-sm text-gray-600 flex items-center gap-2 mb-2"><Phone size={14} className="text-sage-500"/> {phoneNumber}</p>
-                {c.notes && <p className="text-xs text-gray-400 bg-gray-50 p-2 rounded-lg">{c.notes}</p>}
-              </div>
-              <div className="flex justify-end items-center gap-3 mt-4 pt-3 border-t border-gray-100">
-                <a href={`https://wa.me/${phoneNumber.replace(/[^0-9]/g, '')}`} target="_blank" rel="noreferrer" className="text-xs bg-sage-500 text-white px-3 py-1.5 rounded-lg font-medium hover:bg-sage-900 transition-colors">Chat WA</a>
-                <button onClick={() => handleEdit(c)} className="text-gray-400 hover:text-blue-500 transition-colors"><Edit size={16}/></button>
-                <button onClick={() => handleDelete(c.id)} className="text-gray-400 hover:text-red-500 transition-colors"><Trash2 size={16}/></button>
-              </div>
+      <FormCard title="Kontak Vendor/Keluarga" form={form} columns="md:grid-cols-4">
+        <TextField label="Nama" required {...form.bind('nama')} />
+        <TextField label="Role" required placeholder="WO / MUA / Keluarga" {...form.bind('role')} />
+        <TextField label="Nomor WhatsApp" type="tel" required {...form.bind('nohp')} />
+        <TextField label="Catatan" {...form.bind('notes')} />
+      </FormCard>
+      <Toolbar search={search} onSearch={setSearch} searchLabel="Cari nama, role, nomor HP" count={`${rows.length} kontak`}>
+        <SelectField label="Role" options={roles} value={activeRole} onChange={(e) => setRole(e.target.value)} />
+      </Toolbar>
+      <ErrorText>{error}</ErrorText>
+      {rows.length === 0 && <Card><p className="text-center text-sm text-gray-500">Tidak ada kontak yang cocok.</p></Card>}
+      <ul className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        {rows.map((c) => (
+          <li key={c.id} className="bg-white p-5 rounded-2xl shadow-sm border border-sage-100 flex flex-col break-words">
+            <div className="flex justify-between items-start gap-2 mb-2">
+              <h3 className="font-bold text-sage-900 text-lg min-w-0">{c.nama}</h3>
+              <span className="bg-sage-50 text-sage-900 text-xs px-2.5 py-1 rounded-md font-semibold">{c.role}</span>
             </div>
-          );
-        })}
-        {(!filteredContacts || filteredContacts.length === 0) && (
-          <div className="col-span-full bg-white p-8 rounded-2xl text-center text-gray-400 border border-sage-50">Tidak ada kontak yang sesuai dengan pencarian.</div>
-        )}
-      </div>
+            <p className="text-sm text-gray-600 flex items-center gap-2 mb-2"><Phone size={14} aria-hidden="true" /> {c.nohp}</p>
+            {c.notes && <p className="text-xs text-gray-600 bg-gray-50 p-2 rounded-lg">{c.notes}</p>}
+            <div className="mt-auto pt-3">
+              <RowActions name={c.nama} onEdit={() => form.startEdit(c)} onDelete={() => run(() => remove('contacts', c.id))}>
+                {whatsappLink(c.nohp) && <a href={whatsappLink(c.nohp)} target="_blank" rel="noopener noreferrer" className="mr-auto min-h-11 px-4 inline-flex items-center rounded-lg bg-sage-700 text-white text-sm font-semibold">Chat WA</a>}
+              </RowActions>
+            </div>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
